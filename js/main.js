@@ -19,6 +19,12 @@ app.addEventListener('input', (event) => {
   render(state, app);
 });
 
+app.addEventListener('blur', (event) => {
+  if (!event.target.matches('[data-day], [data-goal]')) return;
+  const value = sanitizeHours(event.target.value);
+  event.target.value = event.target.matches('[data-day]') && value === 0 ? '' : String(value);
+}, true);
+
 app.addEventListener('click', (event) => {
   if (!event.target.closest('[data-reset]')) return;
   state = resetState();
