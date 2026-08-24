@@ -17,12 +17,10 @@ app.addEventListener('input', (event) => {
     state = { ...state, goal: sanitizeHours(event.target.value) };
   } else return;
   render(state, app);
-  const selector = event.target.matches('[data-day]') ? `[data-day="${event.target.dataset.day}"]` : '[data-goal]';
-  app.querySelector(selector)?.focus();
 });
 
 app.addEventListener('click', (event) => {
   if (!event.target.closest('[data-reset]')) return;
   state = resetState();
-  render(state, app);
+  render(state, app, true);
 });

@@ -1,11 +1,19 @@
-import { calculateWeek, sanitizeHours } from './calculations.js';
+import { calculateWeek } from './calculations.js';
 import { DAYS } from './state.js';
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
-export function render(state, root) {
-  const result = calculateWeek(state.hours, state.goal);
-  root.innerHTML = `
+export function render(state, root, syncInputs = false) {
+  if (!root.dataset.mounted) {
+    root.innerHTML = staticShell(state);
+    root.dataset.mounted = 'true';
+  }
+  if (syncInputs) syncInputValues(state, root);
+  updateDerived(state, root);
+}
+
+function staticShell(state) {
+  return `
     <header class="topbar">
       <div class="brand-mark" aria-hidden="true">SD</div>
       <div><p class="eyebrow">Personal recovery tool · 01</p><p class="brand-name">sleep debt</p></div>
@@ -18,26 +26,64 @@ export function render(state, root) {
         <p class="intro-copy">Log the hours you actually slept. We’ll show the gap between your week and the rest your body was aiming for.</p>
         <div class="goal-control">
           <label for="goal">Nightly sleep goal</label>
-          <div class="goal-input"><input id="goal" data-goal type="number" min="0" max="24" step="0.5" value="${state.goal}" inputmode="decimal"><span>hrs</span></div>
+          <div class="goal-input"><input id="goal" data-goal type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" value="${state.goal}" autocomplete="off"><span>hrs</span></div>
         </div>
         <p class="microcopy">Most adults need 7–9 hours. Adjust to your own baseline.</p>
       </section>
       <section class="workspace" aria-label="Weekly sleep log">
-        <div class="summary ${result.total < 0 ? 'is-debt' : 'is-ahead'}">
-          <div><p class="eyebrow">THIS WEEK</p><h2>${summaryTitle(result.total)}</h2><p class="summary-detail">${summaryDetail(result.total, result.actual, result.target)}</p></div>
-          <div class="total-number" aria-label="Weekly total ${formatSigned(result.total)} hours">${formatSigned(result.total)}<span>hrs</span></div>
+        <div class="summary">
+          <div><p class="eyebrow">THIS WEEK</p><h2 data-summary-title></h2><p class="summary-detail" data-summary-detail></p></div>
+          <div class="total-number" data-total aria-label="Weekly total"><span>hrs</span></div>
         </div>
-        <div class="progress-wrap"><div class="progress-label"><span>Weekly progress</span><strong>${Math.round(result.progress)}%</strong></div><div class="progress-track" role="progressbar" aria-valuenow="${Math.round(result.progress)}" aria-valuemin="0" aria-valuemax="100" aria-label="Sleep goal progress"><div class="progress-bar" style="width:${result.progress}%"></div></div><p class="progress-note">${result.target === 0 ? 'No weekly target set' : `${money.format(result.actual)} of ${money.format(result.target)} hours logged`}</p></div>
+        <div class="progress-wrap"><div class="progress-label"><span>Weekly progress</span><strong data-progress-label></strong></div><div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="Sleep goal progress"><div class="progress-bar" data-progress-bar></div></div><p class="progress-note" data-progress-note></p></div>
         <div class="days-heading"><span>DAY</span><span>ACTUAL SLEEP</span><span>DIFFERENCE</span></div>
-        <div class="day-list">${DAYS.map((day, index) => dayRow(day, index, result.actualHours[index], result.deltas[index])).join('')}</div>
+        <div class="day-list">${DAYS.map((day, index) => dayRow(day, index, state.hours[index])).join('')}</div>
         <button class="reset" data-reset type="button"><span aria-hidden="true">↺</span> Reset week</button>
       </section>
     </main>`;
 }
 
-function dayRow(day, index, hours, delta) {
-  const state = delta < 0 ? 'deficit' : delta > 0 ? 'surplus' : 'neutral';
-  return `<label class="day-row" for="day-${index}"><span class="day-name"><span class="day-index">0${index + 1}</span>${day}</span><span class="hours-input"><input id="day-${index}" data-day="${index}" type="number" min="0" max="24" step="0.5" value="${hours || ''}" placeholder="0" inputmode="decimal" aria-label="Hours slept on ${day}"><span>hrs</span></span><span class="delta ${state}">${formatSigned(delta)} <small>hrs</small></span></label>`;
+function dayRow(day, index, hours) {
+  return `<label class="day-row" for="day-${index}"><span class="day-name"><span class="day-index">0${index + 1}</span>${day}</span><span class="hours-input"><input id="day-${index}" data-day="${index}" type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" value="${hours || ''}" placeholder="0" autocomplete="off" aria-label="Hours slept on ${day}"><span>hrs</span></span><span class="delta neutral" data-delta="${index}">0 <small>hrs</small></span></label>`;
+}
+
+function updateDerived(state, root) {
+  const result = calculateWeek(state.hours, state.goal);
+  const summary = root.querySelector('.summary');
+  const title = root.querySelector('[data-summary-title]');
+  const detail = root.querySelector('[data-summary-detail]');
+  const total = root.querySelector('[data-total]');
+  const progressLabel = root.querySelector('[data-progress-label]');
+  const progressBar = root.querySelector('[data-progress-bar]');
+  const progressTrack = root.querySelector('[role="progressbar"]');
+  const progressNote = root.querySelector('[data-progress-note]');
+
+  summary.classList.toggle('is-debt', result.total < 0);
+  summary.classList.toggle('is-ahead', result.total >= 0);
+  title.textContent = summaryTitle(result.total);
+  detail.textContent = summaryDetail(result.total, result.actual, result.target);
+  total.innerHTML = `${formatSigned(result.total)}<span>hrs</span>`;
+  total.setAttribute('aria-label', `Weekly total ${formatSigned(result.total)} hours`);
+  progressLabel.textContent = `${Math.round(result.progress)}%`;
+  progressBar.style.width = `${result.progress}%`;
+  progressTrack.setAttribute('aria-valuenow', String(Math.round(result.progress)));
+  progressNote.textContent = result.target === 0 ? 'No weekly target set' : `${money.format(result.actual)} of ${money.format(result.target)} hours logged`;
+
+  result.deltas.forEach((delta, index) => {
+    const node = root.querySelector(`[data-delta="${index}"]`);
+    node.classList.toggle('deficit', delta < 0);
+    node.classList.toggle('surplus', delta > 0);
+    node.classList.toggle('neutral', delta === 0);
+    node.textContent = `${formatSigned(delta)} `;
+    const unit = document.createElement('small');
+    unit.textContent = 'hrs';
+    node.append(unit);
+  });
+}
+
+function syncInputValues(state, root) {
+  root.querySelector('[data-goal]').value = state.goal;
+  root.querySelectorAll('[data-day]').forEach((input, index) => { input.value = state.hours[index] || ''; });
 }
 
 function summaryTitle(total) {
@@ -53,4 +99,3 @@ function summaryDetail(total, actual, target) {
 }
 function formatAbs(value) { return money.format(Math.abs(value)); }
 function formatSigned(value) { return value > 0 ? `+${money.format(value)}` : money.format(value); }
-export { sanitizeHours };
